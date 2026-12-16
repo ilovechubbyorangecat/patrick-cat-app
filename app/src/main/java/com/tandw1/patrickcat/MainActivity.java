@@ -1,5 +1,10 @@
 package com.tandw1.patrickcat;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
@@ -20,6 +25,12 @@ public class MainActivity extends Activity {
     private View loading;
     private View playScreen;
     private boolean playing;
+    private boolean videoReady;
+    private boolean splashFinished;
+    private boolean videoFailed;
+    private ValueAnimator loadingAnimation;
+    private AnimatorSet attentionAnimation;
+    private TextView countView;
 
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -39,15 +50,16 @@ public class MainActivity extends Activity {
         LinearLayout home = new LinearLayout(this);
         home.setOrientation(LinearLayout.VERTICAL);
         home.setGravity(Gravity.CENTER);
-        home.setBackgroundColor(Color.rgb(255, 248, 241));
+        home.setPadding(dp(20), dp(16), dp(20), dp(16));
+        home.setBackgroundColor(Color.rgb(255, 235, 76));
         root.addView(home, new FrameLayout.LayoutParams(-1, -1));
         playScreen = home;
         home.setVisibility(View.GONE);
 
         TextView title = new TextView(this);
-        title.setText("CAT DANCE PATRICK");
+        title.setText("★ WAIT FOR IT... ★\nCLICK THIS BUTTON!");
         title.setTextColor(Color.rgb(27, 27, 27));
-        title.setTextSize(24);
+        title.setTextSize(30);
         title.setTypeface(null, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
         home.addView(title);
@@ -57,7 +69,7 @@ public class MainActivity extends Activity {
         button.setTextColor(Color.WHITE);
         button.setTextSize(48);
         button.setGravity(Gravity.CENTER);
-        button.setContentDescription("Play cat dance video");
+        button.setContentDescription("Play the surprise video");
         button.setClickable(true);
         button.setFocusable(true);
         GradientDrawable circle = new GradientDrawable();
@@ -66,9 +78,12 @@ public class MainActivity extends Activity {
         circle.setStroke(dp(5), Color.BLACK);
         button.setBackground(circle);
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(dp(170), dp(170));
-        buttonParams.topMargin = dp(32);
+        buttonParams.topMargin = dp(20);
         home.addView(button, buttonParams);
         button.setOnClickListener(v -> {
+            long count = getPreferences(MODE_PRIVATE).getLong("play_count", 0) + 1;
+            getPreferences(MODE_PRIVATE).edit().putLong("play_count", count).apply();
+            updateCount(count);
             playing = true;
             playScreen.setVisibility(View.GONE);
             video.setAlpha(1f);
@@ -76,13 +91,36 @@ public class MainActivity extends Activity {
         });
 
         TextView hint = new TextView(this);
-        hint.setText("TAP TO PLAY");
-        hint.setTextSize(14);
+        hint.setText("▼  YOUR SURPRISE AWAITS  ▼");
+        hint.setTextSize(17);
+        hint.setTypeface(null, Typeface.BOLD);
         hint.setTextColor(Color.DKGRAY);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-2, -2);
-        hintParams.topMargin = dp(24);
+        hintParams.topMargin = dp(18);
         home.addView(hint, hintParams);
+
+        countView = new TextView(this);
+        countView.setTextColor(Color.BLACK);
+        countView.setTextSize(18);
+        countView.setTypeface(null, Typeface.BOLD);
+        countView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
+        countParams.topMargin = dp(16);
+        home.addView(countView, countParams);
+        updateCount(getPreferences(MODE_PRIVATE).getLong("play_count", 0));
+
+        ObjectAnimator scaleX = ObjectAnimator.ofFloat(button, View.SCALE_X, 1f, 1.12f);
+        ObjectAnimator scaleY = ObjectAnimator.ofFloat(button, View.SCALE_Y, 1f, 1.12f);
+        ObjectAnimator wiggle = ObjectAnimator.ofFloat(button, View.ROTATION, -4f, 4f);
+        for (ObjectAnimator anim : new ObjectAnimator[]{scaleX, scaleY, wiggle}) {
+            anim.setDuration(450);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setRepeatMode(ValueAnimator.REVERSE);
+        }
+        attentionAnimation = new AnimatorSet();
+        attentionAnimation.playTogether(scaleX, scaleY, wiggle);
+        attentionAnimation.start();
 
         LinearLayout splash = new LinearLayout(this);
         splash.setOrientation(LinearLayout.VERTICAL);
@@ -99,17 +137,34 @@ public class MainActivity extends Activity {
         brand.setGravity(Gravity.CENTER);
         splash.addView(brand);
         ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
+        progress.setIndeterminate(false);
+        progress.setMax(100);
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(220), dp(8));
         progressParams.topMargin = dp(28);
         splash.addView(progress, progressParams);
 
+        // The progress bar is intentionally theatrical; wait for both five seconds
+        // and actual video readiness before allowing the user to play.
+        loadingAnimation = ValueAnimator.ofInt(0, 100);
+        loadingAnimation.setDuration(5000);
+        loadingAnimation.setInterpolator(new android.view.animation.LinearInterpolator());
+        loadingAnimation.addUpdateListener(animation -> progress.setProgress((int) animation.getAnimatedValue()));
+        loadingAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                splashFinished = true;
+                showHomeWhenReady();
+            }
+        });
+        loadingAnimation.start();
+
         video.setOnPreparedListener(player -> {
-            loading.setVisibility(View.GONE);
-            playScreen.setVisibility(View.VISIBLE);
+            videoReady = true;
+            showHomeWhenReady();
         });
         video.setOnCompletionListener(player -> showHome());
         video.setOnErrorListener((player, what, extra) -> {
+            videoFailed = true;
+            loadingAnimation.cancel();
             loading.setVisibility(View.GONE);
             new AlertDialog.Builder(this).setTitle("Can't play video")
                     .setMessage("Sorry, this device couldn't load the bundled video.")
@@ -117,6 +172,24 @@ public class MainActivity extends Activity {
             return true;
         });
         video.setVideoURI(Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.catdancepatrick));
+    }
+
+    private void updateCount(long count) {
+        countView.setText("Surprises played: " + count);
+    }
+
+    private void showHomeWhenReady() {
+        if (!videoFailed && splashFinished && videoReady && !isFinishing()) {
+            loading.setVisibility(View.GONE);
+            playScreen.setVisibility(View.VISIBLE);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        videoFailed = true;
+        if (loadingAnimation != null) loadingAnimation.cancel();
+        if (attentionAnimation != null) attentionAnimation.cancel();
+        super.onDestroy();
     }
 
     private void showHome() {

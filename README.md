@@ -1,6 +1,6 @@
 # Patrick Cat
 
-A simple Android app by tandw1: tap the red button to play the bundled cat dance video. It works offline and requests no permissions.
+A simple Android app by tandw1: tap the animated red button for a cat dance surprise. The app keeps a play counter on your device and shows a five-second theatrical loading screen (or longer if the video is still preparing). It works offline and requests no permissions.
 
 ## Get the APK from GitHub Actions
 
